@@ -17,6 +17,22 @@ public class SettingsTests
     }
 
     [Fact]
+    public void ValidateChat_ThrowsWhenTimeoutIsInvalid()
+    {
+        var settings = new Settings
+        {
+            AzureOpenAiEndpoint = "https://example.openai.azure.com/",
+            AzureOpenAiApiKey = "key",
+            AzureOpenAiDeploymentId = "chat",
+            ChatRequestTimeoutSeconds = 0
+        };
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(settings.ValidateChat);
+
+        Assert.Contains("Settings:ChatRequestTimeoutSeconds", exception.Message);
+    }
+
+    [Fact]
     public void ValidateImage_ThrowsWhenTimeoutIsInvalid()
     {
         var settings = new Settings

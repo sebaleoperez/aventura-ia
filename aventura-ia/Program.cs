@@ -12,4 +12,11 @@ var serviceProvider = new ServiceCollection()
 var aiAdventureService = serviceProvider.GetRequiredService<IAiAdventureService>();
 var gameRunner = new ConsoleGameRunner(aiAdventureService, menuConfig, options);
 
-await gameRunner.RunAsync();
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, eventArgs) =>
+{
+    eventArgs.Cancel = true;
+    cancellation.Cancel();
+};
+
+await gameRunner.RunAsync(cancellation.Token);
