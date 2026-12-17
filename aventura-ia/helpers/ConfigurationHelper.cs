@@ -3,14 +3,31 @@ using System.Text.Json;
 
 public static class ConfigurationHelper
 {
-    public static Settings LoadSettings(string? basePath = null)
+    public static Settings LoadSettings()
+    {
+        return LoadSettings(AppContext.BaseDirectory, configureSources: null);
+    }
+
+    public static Settings LoadSettings(string? basePath)
+    {
+        return LoadSettings(basePath, configureSources: null);
+    }
+
+    public static Settings LoadSettings(Action<IConfigurationBuilder>? configureSources)
+    {
+        return LoadSettings(AppContext.BaseDirectory, configureSources);
+    }
+
+    private static Settings LoadSettings(
+        string? basePath,
+        Action<IConfigurationBuilder>? configureSources)
     {
         string configurationBasePath = Path.GetFullPath(basePath ?? AppContext.BaseDirectory);
         Settings settings;
 
         try
         {
-            IConfigurationRoot config = BuildConfiguration(configurationBasePath);
+            IConfigurationRoot config = BuildConfiguration(configurationBasePath, configureSources);
             settings = config.GetSection("Settings").Get<Settings>() ?? new Settings();
         }
         catch (Exception ex) when (
@@ -44,19 +61,23 @@ public static class ConfigurationHelper
         return settings;
     }
 
-    private static IConfigurationRoot BuildConfiguration(string basePath)
+    private static IConfigurationRoot BuildConfiguration(
+        string basePath,
+        Action<IConfigurationBuilder>? configureSources)
     {
         string environmentName =
             Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
             ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
             ?? "Production";
 
-        return new ConfigurationBuilder()
+        IConfigurationBuilder builder = new ConfigurationBuilder()
             .SetBasePath(basePath)
             .AddJsonFile("appsettings.json", optional: true)
             .AddJsonFile($"appsettings.{environmentName}.json", optional: true)
             .AddUserSecrets<OpenAIService>(optional: true)
-            .AddEnvironmentVariables()
-            .Build();
+            .AddEnvironmentVariables();
+
+        configureSources?.Invoke(builder);
+        return builder.Build();
     }
 }

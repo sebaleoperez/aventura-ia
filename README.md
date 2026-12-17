@@ -92,6 +92,7 @@ El juego ahora cuenta con una interfaz de menús completamente interactiva:
 - **↑↓** - Navegar entre opciones
 - **Enter** - Seleccionar opción
 - **Escape** - Salir del juego
+- **Ctrl+C** - Terminar inmediatamente mientras se espera texto o una selección de menú
 
 ### Menús Disponibles
 1. **Número de rondas**: Desde juegos rápidos (1 ronda) hasta aventuras épicas (10+ rondas)
@@ -297,6 +298,7 @@ The game now features a completely interactive menu interface:
 - **↑↓** - Navigate between options
 - **Enter** - Select option
 - **Escape** - Exit game
+- **Ctrl+C** - Terminate immediately while waiting for text or a menu selection
 
 ### Available Menus
 1. **Number of rounds**: From quick games (1 round) to epic adventures (10+ rounds)

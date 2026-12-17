@@ -2,7 +2,6 @@ using Azure;
 using Azure.AI.OpenAI;
 using OpenAI.Chat;
 using OpenAI.Images;
-using System.Diagnostics;
 using System.Text.Json;
 
 public class OpenAIService : IAiAdventureService {
@@ -25,7 +24,10 @@ public class OpenAIService : IAiAdventureService {
         _chatClient = _client.GetChatClient(_settings.AzureOpenAiDeploymentId);
     }
 
-    public async Task<Uri> GetImageGenerationsAsync(string? scenario, string? graphics) {
+    public async Task<Uri> GetImageGenerationsAsync(
+        string? scenario,
+        string? graphics,
+        CancellationToken cancellationToken = default) {
         // Get image generation for the first part of the game
         string prompt = "Give me an image of: " + scenario + ". I want the image to follow this type: " + graphics;
         ImageClient imageClient = GetImageClient();
@@ -36,39 +38,104 @@ public class OpenAIService : IAiAdventureService {
             Style = GeneratedImageStyle.Vivid,
             ResponseFormat = GeneratedImageFormat.Uri
         };
-        GeneratedImage image = await imageClient
-            .GenerateImageAsync(prompt, options)
-            .WaitAsync(TimeSpan.FromSeconds(_settings.ImageGenerationTimeoutSeconds));
+        using var requestTimeout = CreateLinkedTimeout(
+            TimeSpan.FromSeconds(_settings.ImageGenerationTimeoutSeconds),
+            cancellationToken);
 
-        // Image Generations responses provide URLs you can use to retrieve requested images
-        return image.ImageUri;
+        try
+        {
+            GeneratedImage image = await imageClient.GenerateImageAsync(
+                prompt,
+                options,
+                requestTimeout.Token);
+
+            // Image Generations responses provide URLs you can use to retrieve requested images
+            return image.ImageUri;
+        }
+        catch (OperationCanceledException ex) when (
+            !cancellationToken.IsCancellationRequested
+            && requestTimeout.IsCancellationRequested)
+        {
+            throw CreateTimeoutException(
+                "Image generation",
+                _settings.ImageGenerationTimeoutSeconds,
+                ex);
+        }
     }
 
-    public async Task<string> GetChatCompletionsAsync(string? input) {
-        _messages.Add(new UserChatMessage(input));
-        ChatCompletion completion = await _chatClient.CompleteChatAsync(_messages);
-        string responseText = completion.Content[0].Text;
-        _messages.Add(new AssistantChatMessage(responseText));
-        return responseText;
+    public async Task<string> GetChatCompletionsAsync(
+        string? input,
+        CancellationToken cancellationToken = default) {
+        _settings.ValidateChat();
+
+        var userMessage = new UserChatMessage(input);
+        _messages.Add(userMessage);
+
+        try
+        {
+            ChatCompletion completion = await CompleteChatAsync(_messages, cancellationToken);
+            string responseText = completion.Content[0].Text;
+            _messages.Add(new AssistantChatMessage(responseText));
+            return responseText;
+        }
+        catch
+        {
+            _messages.Remove(userMessage);
+            throw;
+        }
     }
 
-    public async Task<Translations> GetTranslationsAsync(string language) {
+    public async Task<Translations> GetTranslationsAsync(
+        string language,
+        CancellationToken cancellationToken = default) {
         string initialInput = GameHelper.GetTranslationsInput(language);
 
-        return GameHelper.ParseTranslationsResponse(await GetSingleChatCompletionAsync(initialInput));
+        return GameHelper.ParseTranslationsResponse(
+            await GetSingleChatCompletionAsync(initialInput, cancellationToken));
     }
 
-    private async Task<string> GetSingleChatCompletionAsync(string input)
+    private async Task<string> GetSingleChatCompletionAsync(
+        string input,
+        CancellationToken cancellationToken)
     {
-        ChatCompletion completion = await _chatClient.CompleteChatAsync(new List<ChatMessage>
+        _settings.ValidateChat();
+
+        ChatCompletion completion = await CompleteChatAsync(new List<ChatMessage>
         {
             new UserChatMessage(input)
-        });
+        }, cancellationToken);
 
         return completion.Content[0].Text;
     }
 
-    public async Task<string> GenerateVideoAsync(string scenario) {
+    private async Task<ChatCompletion> CompleteChatAsync(
+        IEnumerable<ChatMessage> messages,
+        CancellationToken cancellationToken)
+    {
+        using var requestTimeout = CreateLinkedTimeout(
+            TimeSpan.FromSeconds(_settings.ChatRequestTimeoutSeconds),
+            cancellationToken);
+
+        try
+        {
+            return await _chatClient.CompleteChatAsync(
+                messages,
+                cancellationToken: requestTimeout.Token);
+        }
+        catch (OperationCanceledException ex) when (
+            !cancellationToken.IsCancellationRequested
+            && requestTimeout.IsCancellationRequested)
+        {
+            throw CreateTimeoutException(
+                "Chat completion",
+                _settings.ChatRequestTimeoutSeconds,
+                ex);
+        }
+    }
+
+    public async Task<string> GenerateVideoAsync(
+        string scenario,
+        CancellationToken cancellationToken = default) {
         _settings.ValidateVideo();
 
         string videoPrompt = $"Create a cinematic video scene of: {scenario}. The scene should be atmospheric, detailed, and immersive, showing the environment and setting in a way that brings the adventure scenario to life.";
@@ -86,19 +153,39 @@ public class OpenAIService : IAiAdventureService {
         var content = new StringContent(jsonContent, System.Text.Encoding.UTF8, "application/json");
         string apiUrl = $"{_settings.SoraEndpoint.TrimEnd('/')}/openai/v1/video/generations/jobs?api-version=preview";
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(_settings.VideoRequestTimeoutSeconds));
+        using var requestTimeout = CreateLinkedTimeout(
+            TimeSpan.FromSeconds(_settings.VideoRequestTimeoutSeconds),
+            cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Post, apiUrl)
         {
             Content = content
         };
         request.Headers.Add("api-key", _settings.SoraApiKey);
 
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
-        string responseContent = await response.Content.ReadAsStringAsync(timeout.Token);
+        string responseContent;
+        using HttpResponseMessage response = await SendVideoRequestAsync(
+            request,
+            requestTimeout,
+            cancellationToken,
+            "submit video generation");
+        try
+        {
+            responseContent = await response.Content.ReadAsStringAsync(requestTimeout.Token);
+        }
+        catch (OperationCanceledException ex) when (
+            !cancellationToken.IsCancellationRequested
+            && requestTimeout.IsCancellationRequested)
+        {
+            throw CreateTimeoutException(
+                "Submitting the video generation request",
+                _settings.VideoRequestTimeoutSeconds,
+                ex);
+        }
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new InvalidOperationException($"Sora API error ({response.StatusCode}): {responseContent}");
+            throw new InvalidOperationException(
+                $"Sora API error ({(int)response.StatusCode} {response.StatusCode}): {responseContent}");
         }
 
         var jsonResponse = JsonSerializer.Deserialize<JsonElement>(responseContent);
@@ -106,52 +193,113 @@ public class OpenAIService : IAiAdventureService {
         if (jsonResponse.TryGetProperty("id", out var jobIdProperty)) {
             string jobId = jobIdProperty.GetString() ?? "";
             return _settings.EnableVideoPolling
-                ? await WaitForVideoJobAsync(jobId)
+                ? await WaitForVideoJobAsync(jobId, cancellationToken)
                 : jobId;
         }
 
         return responseContent;
     }
 
-    private async Task<string> WaitForVideoJobAsync(string jobId)
+    private async Task<string> WaitForVideoJobAsync(
+        string jobId,
+        CancellationToken cancellationToken)
     {
         string statusUrl = $"{_settings.SoraEndpoint.TrimEnd('/')}/openai/v1/video/generations/jobs/{jobId}?api-version=preview";
         TimeSpan pollingInterval = TimeSpan.FromSeconds(_settings.VideoPollingIntervalSeconds);
         TimeSpan pollingTimeout = TimeSpan.FromSeconds(_settings.VideoPollingTimeoutSeconds);
-        Stopwatch stopwatch = Stopwatch.StartNew();
+        using var pollingCancellation = CreateLinkedTimeout(pollingTimeout, cancellationToken);
+        string lastStatus = "unknown";
+        string? lastResponse = null;
 
-        while (stopwatch.Elapsed < pollingTimeout)
+        try
         {
-            await Task.Delay(pollingInterval);
-
-            using var requestTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(_settings.VideoRequestTimeoutSeconds));
-            using var request = new HttpRequestMessage(HttpMethod.Get, statusUrl);
-            request.Headers.Add("api-key", _settings.SoraApiKey);
-
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, requestTimeout.Token);
-            string responseContent = await response.Content.ReadAsStringAsync(requestTimeout.Token);
-
-            if (!response.IsSuccessStatusCode)
+            while (true)
             {
-                throw new InvalidOperationException($"Could not get video job status ({response.StatusCode}): {responseContent}");
-            }
+                await Task.Delay(pollingInterval, pollingCancellation.Token);
 
-            JsonElement jsonResponse = JsonSerializer.Deserialize<JsonElement>(responseContent);
-            string status = GetVideoJobStatus(jsonResponse);
+                using var requestTimeout = CreateLinkedTimeout(
+                    TimeSpan.FromSeconds(_settings.VideoRequestTimeoutSeconds),
+                    pollingCancellation.Token);
+                using var request = new HttpRequestMessage(HttpMethod.Get, statusUrl);
+                request.Headers.Add("api-key", _settings.SoraApiKey);
 
-            if (IsCompletedVideoStatus(status))
-            {
-                string? videoUrl = FindFirstStringProperty(jsonResponse, "url", "uri", "video_url", "download_url");
-                return string.IsNullOrWhiteSpace(videoUrl) ? responseContent : videoUrl;
-            }
+                using HttpResponseMessage response = await SendVideoRequestAsync(
+                    request,
+                    requestTimeout,
+                    pollingCancellation.Token,
+                    "get video generation status");
+                string responseContent;
+                try
+                {
+                    responseContent = await response.Content.ReadAsStringAsync(requestTimeout.Token);
+                }
+                catch (OperationCanceledException ex) when (
+                    !pollingCancellation.IsCancellationRequested
+                    && requestTimeout.IsCancellationRequested)
+                {
+                    throw CreateTimeoutException(
+                        $"Reading video job '{jobId}' status",
+                        _settings.VideoRequestTimeoutSeconds,
+                        ex);
+                }
 
-            if (IsFailedVideoStatus(status))
-            {
-                throw new InvalidOperationException($"Video job failed: {responseContent}");
+                lastResponse = responseContent;
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new InvalidOperationException(
+                        $"Could not get video job status ({(int)response.StatusCode} {response.StatusCode}): {responseContent}");
+                }
+
+                JsonElement jsonResponse = JsonSerializer.Deserialize<JsonElement>(responseContent);
+                string status = GetVideoJobStatus(jsonResponse);
+                lastStatus = status;
+
+                if (IsCompletedVideoStatus(status))
+                {
+                    string? videoUrl = FindFirstStringProperty(jsonResponse, "url", "uri", "video_url", "download_url");
+                    return string.IsNullOrWhiteSpace(videoUrl) ? responseContent : videoUrl;
+                }
+
+                if (IsFailedVideoStatus(status))
+                {
+                    throw new InvalidOperationException($"Video job failed: {responseContent}");
+                }
             }
         }
+        catch (OperationCanceledException ex) when (
+            !cancellationToken.IsCancellationRequested
+            && pollingCancellation.IsCancellationRequested)
+        {
+            string responseDetails = string.IsNullOrWhiteSpace(lastResponse)
+                ? "No status response was received."
+                : $"Last response: {lastResponse}";
 
-        return jobId;
+            throw new TimeoutException(
+                $"Video job '{jobId}' timed out after {_settings.VideoPollingTimeoutSeconds} seconds while its status was '{lastStatus}'. {responseDetails}",
+                ex);
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendVideoRequestAsync(
+        HttpRequestMessage request,
+        CancellationTokenSource requestTimeout,
+        CancellationToken cancellationToken,
+        string operation)
+    {
+        try
+        {
+            return await _httpClient.SendAsync(request, requestTimeout.Token);
+        }
+        catch (OperationCanceledException ex) when (
+            !cancellationToken.IsCancellationRequested
+            && requestTimeout.IsCancellationRequested)
+        {
+            throw CreateTimeoutException(
+                $"Sora request to {operation}",
+                _settings.VideoRequestTimeoutSeconds,
+                ex);
+        }
     }
 
     private static string GetVideoJobStatus(JsonElement jsonResponse)
@@ -225,5 +373,25 @@ public class OpenAIService : IAiAdventureService {
 
         _imageClient = dalleClient.GetImageClient(_settings.DalleDeploymentId);
         return _imageClient;
+    }
+
+    private static CancellationTokenSource CreateLinkedTimeout(
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        CancellationTokenSource timeoutSource =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        return timeoutSource;
+    }
+
+    private static TimeoutException CreateTimeoutException(
+        string operation,
+        int timeoutSeconds,
+        Exception innerException)
+    {
+        return new TimeoutException(
+            $"{operation} timed out after {timeoutSeconds} seconds.",
+            innerException);
     }
 }

@@ -14,12 +14,14 @@ public sealed class ConsoleGameRunner
         _options = options;
     }
 
-    public async Task RunAsync()
+    public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         PrintSelectedModes();
 
         string? language = GetLanguage();
-        Translations translations = await _aiAdventureService.GetTranslationsAsync(language!);
+        Translations translations = await _aiAdventureService.GetTranslationsAsync(
+            language!,
+            cancellationToken);
 
         ConsoleHelper.PrintTitle(translations.Welcome);
 
@@ -27,10 +29,12 @@ public sealed class ConsoleGameRunner
 
         ConsoleHelper.PrintMessage(translations.Loading);
 
-        await GenerateInitialVideoAsync(currentGame);
-        await GenerateIntroductionImageAsync(currentGame, translations);
+        await GenerateInitialVideoAsync(currentGame, cancellationToken);
+        await GenerateIntroductionImageAsync(currentGame, translations, cancellationToken);
 
-        string response = await _aiAdventureService.GetChatCompletionsAsync(GameHelper.GetGameDescription(currentGame));
+        string response = await _aiAdventureService.GetChatCompletionsAsync(
+            GameHelper.GetGameDescription(currentGame),
+            cancellationToken);
         GameRoundResponse parsedResponse = GameHelper.ParseRoundResponse(response);
         GameEngine.Start(currentGame, parsedResponse);
         string currentHint = parsedResponse.Hint;
@@ -45,13 +49,19 @@ public sealed class ConsoleGameRunner
             ConsoleHelper.Clear();
             ConsoleHelper.PrintMessage(translations.Loading);
 
-            response = await _aiAdventureService.GetChatCompletionsAsync(currentRound.Choice);
+            response = await _aiAdventureService.GetChatCompletionsAsync(
+                currentRound.Choice,
+                cancellationToken);
 
             parsedResponse = GameHelper.ParseRoundResponse(response);
             GameEngine.ApplyRoundResponse(currentGame, currentRound, parsedResponse);
             currentHint = parsedResponse.Hint;
 
-            await GenerateRoundImageAsync(currentGame, currentRound, translations);
+            await GenerateRoundImageAsync(
+                currentGame,
+                currentRound,
+                translations,
+                cancellationToken);
 
             ConsoleHelper.Clear();
             if (parsedResponse.IsGameOver)
@@ -105,7 +115,9 @@ public sealed class ConsoleGameRunner
         };
     }
 
-    private async Task GenerateInitialVideoAsync(Game currentGame)
+    private async Task GenerateInitialVideoAsync(
+        Game currentGame,
+        CancellationToken cancellationToken)
     {
         if (!_options.GenerateVideo || string.IsNullOrEmpty(currentGame.Scenario))
         {
@@ -115,11 +127,17 @@ public sealed class ConsoleGameRunner
         try
         {
             ConsoleHelper.PrintMessage($"🎬 Generando video con Sora para el escenario: {currentGame.Scenario}");
-            string videoUrl = await _aiAdventureService.GenerateVideoAsync(currentGame.Scenario);
+            string videoUrl = await _aiAdventureService.GenerateVideoAsync(
+                currentGame.Scenario,
+                cancellationToken);
             if (!string.IsNullOrEmpty(videoUrl))
             {
                 ConsoleHelper.PrintMessage($"🎥 Video del escenario disponible en: {videoUrl}");
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -127,7 +145,10 @@ public sealed class ConsoleGameRunner
         }
     }
 
-    private async Task GenerateIntroductionImageAsync(Game currentGame, Translations translations)
+    private async Task GenerateIntroductionImageAsync(
+        Game currentGame,
+        Translations translations,
+        CancellationToken cancellationToken)
     {
         if (!_options.GenerateImages)
         {
@@ -136,12 +157,19 @@ public sealed class ConsoleGameRunner
 
         try
         {
-            currentGame.IntroductionImage = await _aiAdventureService.GetImageGenerationsAsync(currentGame.Scenario, currentGame.Graphics);
+            currentGame.IntroductionImage = await _aiAdventureService.GetImageGenerationsAsync(
+                currentGame.Scenario,
+                currentGame.Graphics,
+                cancellationToken);
             ConsoleHelper.OpenImage(currentGame.IntroductionImage);
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ConsoleHelper.PrintMessage(translations.ImageError);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ConsoleHelper.PrintMessage($"{translations.ImageError} {ex.Message}");
         }
     }
 
@@ -164,7 +192,11 @@ public sealed class ConsoleGameRunner
         return ConsoleHelper.ReadData(string.Empty);
     }
 
-    private async Task GenerateRoundImageAsync(Game currentGame, RoundDetails currentRound, Translations translations)
+    private async Task GenerateRoundImageAsync(
+        Game currentGame,
+        RoundDetails currentRound,
+        Translations translations,
+        CancellationToken cancellationToken)
     {
         if (!_options.GenerateImages)
         {
@@ -173,12 +205,19 @@ public sealed class ConsoleGameRunner
 
         try
         {
-            currentRound.Image = await _aiAdventureService.GetImageGenerationsAsync(currentRound.Response, currentGame.Graphics);
+            currentRound.Image = await _aiAdventureService.GetImageGenerationsAsync(
+                currentRound.Response,
+                currentGame.Graphics,
+                cancellationToken);
             ConsoleHelper.OpenImage(currentRound.Image);
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ConsoleHelper.PrintMessage(translations.ImageError);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ConsoleHelper.PrintMessage($"{translations.ImageError} {ex.Message}");
         }
     }
 
