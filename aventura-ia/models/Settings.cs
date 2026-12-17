@@ -3,6 +3,7 @@ public sealed class Settings
     public string AzureOpenAiEndpoint { get; set; } = string.Empty;
     public string AzureOpenAiApiKey { get; set; } = string.Empty;
     public string AzureOpenAiDeploymentId { get; set; } = string.Empty;
+    public int ChatRequestTimeoutSeconds { get; set; } = 120;
     public string DalleEndpoint { get; set; } = string.Empty;
     public string DalleApiKey { get; set; } = string.Empty;
     public string DalleDeploymentId { get; set; } = string.Empty;
@@ -20,6 +21,7 @@ public sealed class Settings
         RequireUri(AzureOpenAiEndpoint, nameof(AzureOpenAiEndpoint));
         Require(AzureOpenAiApiKey, nameof(AzureOpenAiApiKey));
         Require(AzureOpenAiDeploymentId, nameof(AzureOpenAiDeploymentId));
+        RequirePositive(ChatRequestTimeoutSeconds, nameof(ChatRequestTimeoutSeconds));
     }
 
     public void ValidateImage()
