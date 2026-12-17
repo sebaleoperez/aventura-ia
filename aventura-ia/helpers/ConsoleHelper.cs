@@ -21,7 +21,7 @@ public class ConsoleHelper {
     public static string? ReadData(string message)
     {
         Console.WriteLine(message);
-        string? data = Console.ReadLine();
+        string? data = ReadConsoleInput(Console.ReadLine);
         Console.WriteLine();
         return data;
     }
@@ -69,7 +69,7 @@ public class ConsoleHelper {
             }
 
             // Leer la tecla presionada
-            ConsoleKeyInfo keyInfo = Console.ReadKey(true);
+            ConsoleKeyInfo keyInfo = ReadConsoleInput(() => Console.ReadKey(true));
 
             switch (keyInfo.Key)
             {
@@ -94,6 +94,21 @@ public class ConsoleHelper {
                 Console.WriteLine(new string(' ', Console.WindowWidth - 1));
             }
             Console.SetCursorPosition(0, Console.CursorTop - optionsList.Count);
+        }
+    }
+
+    private static T ReadConsoleInput<T>(Func<T> readInput)
+    {
+        // Blocking console reads cannot observe the runner's cancellation token.
+        ConsoleCancelEventHandler terminate = (_, args) => args.Cancel = false;
+        Console.CancelKeyPress += terminate;
+        try
+        {
+            return readInput();
+        }
+        finally
+        {
+            Console.CancelKeyPress -= terminate;
         }
     }
 
