@@ -23,10 +23,16 @@ public sealed class GameRoundResponse
 }
 
 public static class GameHelper {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     public static string GetTranslationsInput(string language) {
         return @$"Translate the UI text values to {language}.
         Always respond only with a valid JSON object. Do not include markdown, code fences,
-        comments, or extra text outside the JSON. Use this exact shape and keep the same keys:
+        comments, or extra text outside the JSON. Every property is required, every value
+        must be a non-empty string, and the required keys must be:
         {{
           ""welcome"": ""Welcome to the election game!"",
           ""loading"": ""Loading..."",
@@ -43,43 +49,36 @@ public static class GameHelper {
     }
 
     public static Translations ParseTranslationsResponse(string response) {
+        string json = NormalizeJsonResponse(response, "translation");
+
         try
         {
             var translations = JsonSerializer.Deserialize<Translations>(
-                response,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                json,
+                JsonOptions
             );
 
-            if (translations != null && HasAllTranslations(translations))
+            if (translations == null)
             {
-                return translations;
+                throw new InvalidOperationException("The translation response must be a JSON object.");
             }
+
+            if (!HasAllTranslations(translations))
+            {
+                throw new InvalidOperationException(
+                    "The translation response is incomplete; all required values must be non-empty strings."
+                );
+            }
+
+            return translations;
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
+            throw new InvalidOperationException(
+                "The translation response must be valid JSON with all required string fields.",
+                exception
+            );
         }
-
-        string[] lines = response
-            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-
-        if (lines.Length < 11)
-        {
-            throw new InvalidOperationException("The translation response did not include all required values.");
-        }
-
-        return new Translations {
-            Welcome = lines[0],
-            Loading = lines[1],
-            Scenario = lines[2],
-            Rounds = lines[3],
-            Choices = lines[4],
-            Hints = lines[5],
-            Difficulty = lines[6],
-            Graphics = lines[7],
-            ImageError = lines[8],
-            HintMessage = lines[9],
-            NoHints = lines[10]
-        };
     }
 
     public static string GetGameDescription(Game game) {
@@ -95,7 +94,8 @@ public static class GameHelper {
         options. I will then choose an option, and you will tell me if I won or lost.
 
         Always respond only with a valid JSON object. Do not include markdown, code fences,
-        comments, or extra text outside the JSON. Use this exact shape:
+        comments, or extra text outside the JSON. All fields are required, story and hint
+        must be non-empty strings, and isGameOver must be a JSON boolean. Use this shape:
         {{
           ""story"": ""Narrative text and the available options for the player."",
           ""hint"": ""A strong hint to help avoid a wrong choice."",
@@ -106,46 +106,97 @@ public static class GameHelper {
     }
 
     public static GameRoundResponse ParseRoundResponse(string response) {
+        string json = NormalizeJsonResponse(response, "game round");
+
         try
         {
-            var parsedResponse = JsonSerializer.Deserialize<GameRoundResponse>(
-                response,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+            var parsedResponse = JsonSerializer.Deserialize<GameRoundResponseContract>(
+                json,
+                JsonOptions
             );
 
-            if (parsedResponse != null && !string.IsNullOrWhiteSpace(parsedResponse.Story))
+            if (parsedResponse == null)
             {
-                return parsedResponse;
+                throw new InvalidOperationException("The game round response must be a JSON object.");
             }
+
+            if (string.IsNullOrWhiteSpace(parsedResponse.Story)
+                || string.IsNullOrWhiteSpace(parsedResponse.Hint)
+                || parsedResponse.IsGameOver == null)
+            {
+                throw new InvalidOperationException(
+                    "The game round response is incomplete; story, hint, and isGameOver are required."
+                );
+            }
+
+            return new GameRoundResponse
+            {
+                Story = parsedResponse.Story,
+                Hint = parsedResponse.Hint,
+                IsGameOver = parsedResponse.IsGameOver.Value
+            };
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
+            throw new InvalidOperationException(
+                "The game round response must be valid JSON with story, hint, and isGameOver fields of the correct types.",
+                exception
+            );
         }
+    }
 
-        return new GameRoundResponse
+    private static string NormalizeJsonResponse(string response, string responseName)
+    {
+        if (string.IsNullOrWhiteSpace(response))
         {
-            Story = getRound(response),
-            Hint = getHint(response),
-            IsGameOver = YouLose(response)
-        };
-    }
-
-    private static bool YouLose(string response) {
-        return response.Contains("Game Over", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string getHint(string response) {
-        if (response.Contains("***")) {
-            return response.Split("***")[1];
+            throw new InvalidOperationException($"The {responseName} response was empty.");
         }
-        return string.Empty;
+
+        string trimmed = response.Trim();
+        if (!trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+
+        int openingLineEnd = trimmed.IndexOf('\n');
+        if (openingLineEnd < 0)
+        {
+            throw new InvalidOperationException(
+                $"The {responseName} response contained an invalid Markdown code fence."
+            );
+        }
+
+        string openingFence = trimmed[..openingLineEnd].Trim();
+        if (!openingFence.Equals("```", StringComparison.Ordinal)
+            && !openingFence.Equals("```json", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"The {responseName} response must use a JSON Markdown code fence."
+            );
+        }
+
+        string fencedContent = trimmed[(openingLineEnd + 1)..].TrimEnd();
+        if (!fencedContent.EndsWith("```", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"The {responseName} response contained an unclosed Markdown code fence."
+            );
+        }
+
+        string json = fencedContent[..^3].Trim();
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new InvalidOperationException($"The {responseName} response was empty.");
+        }
+
+        return json;
     }
 
-    private static string getRound(string response) {
-        if (response.Contains("***")) {
-            return response.Split("***")[0];
-        }
-        return response;
+    private sealed class GameRoundResponseContract
+    {
+        public string? Story { get; init; }
+        public string? Hint { get; init; }
+        public bool? IsGameOver { get; init; }
     }
 
     private static bool HasAllTranslations(Translations translations)
