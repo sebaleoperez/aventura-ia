@@ -15,8 +15,11 @@ var gameRunner = new ConsoleGameRunner(aiAdventureService, menuConfig, options);
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>
 {
-    eventArgs.Cancel = true;
-    cancellation.Cancel();
+    eventArgs.Cancel = !cancellation.IsCancellationRequested;
+    if (eventArgs.Cancel)
+    {
+        cancellation.Cancel();
+    }
 };
 
 await gameRunner.RunAsync(cancellation.Token);
