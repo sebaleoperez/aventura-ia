@@ -22,8 +22,8 @@ public static class ConfigurationHelper
             or JsonException)
         {
             throw new InvalidOperationException(
-                $"Unable to load application configuration from '{configurationBasePath}'. "
-                + "Check that appsettings JSON files are valid and readable.",
+                $"Unable to load application configuration from '{configurationBasePath}': {ex.Message} "
+                + "Check configuration values and ensure appsettings JSON files are valid and readable.",
                 ex);
         }
 
