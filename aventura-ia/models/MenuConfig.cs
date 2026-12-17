@@ -10,53 +10,62 @@ public class MenuConfig
 
     public static MenuConfig LoadFromFile(string filePath)
     {
+        string fullPath = Path.GetFullPath(filePath);
+
+        if (!File.Exists(fullPath))
+        {
+            throw new InvalidOperationException(
+                $"Menu configuration file not found: '{fullPath}'. "
+                + "Restore config/menu-options.json and make sure it is copied with the application.");
+        }
+
         try
         {
-            if (!File.Exists(filePath))
-            {
-                // Si no existe el archivo, crear uno con valores por defecto
-                var defaultConfig = CreateDefaultConfig();
-                SaveToFile(filePath, defaultConfig);
-                return defaultConfig;
-            }
+            using JsonDocument jsonDocument = JsonDocument.Parse(File.ReadAllText(fullPath));
+            JsonElement root = jsonDocument.RootElement;
 
-            string jsonString = File.ReadAllText(filePath);
-            var jsonDocument = JsonDocument.Parse(jsonString);
-            
-            var config = new MenuConfig();
-            
-            if (jsonDocument.RootElement.TryGetProperty("rounds", out var roundsElement))
+            return new MenuConfig
             {
-                config.Rounds = ParseMenuSection(roundsElement);
-            }
-            
-            if (jsonDocument.RootElement.TryGetProperty("choices", out var choicesElement))
-            {
-                config.Choices = ParseMenuSection(choicesElement);
-            }
-            
-            if (jsonDocument.RootElement.TryGetProperty("hints", out var hintsElement))
-            {
-                config.Hints = ParseMenuSection(hintsElement);
-            }
-            
-            if (jsonDocument.RootElement.TryGetProperty("difficulty", out var difficultyElement))
-            {
-                config.Difficulty = ParseMenuSection(difficultyElement);
-            }
-            
-            if (jsonDocument.RootElement.TryGetProperty("graphics", out var graphicsElement))
-            {
-                config.Graphics = ParseMenuSection(graphicsElement);
-            }
-
-            return config;
+                Rounds = ParseRequiredMenuSection(root, "rounds"),
+                Choices = ParseRequiredMenuSection(root, "choices"),
+                Hints = ParseRequiredMenuSection(root, "hints"),
+                Difficulty = ParseRequiredMenuSection(root, "difficulty"),
+                Graphics = ParseRequiredMenuSection(root, "graphics")
+            };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (
+            ex is JsonException
+            or FormatException
+            or OverflowException
+            or IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
         {
-            ConsoleHelper.PrintMessage($"Error loading menu config: {ex.Message}. Using default values.");
-            return CreateDefaultConfig();
+            throw new InvalidOperationException(
+                $"Invalid menu configuration file '{fullPath}': {ex.Message} "
+                + "Fix the JSON or restore a valid config/menu-options.json file.",
+                ex);
         }
+    }
+
+    private static Dictionary<string, object> ParseRequiredMenuSection(
+        JsonElement root,
+        string sectionName)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty(sectionName, out JsonElement element)
+            || element.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidOperationException($"Missing object section '{sectionName}'.");
+        }
+
+        Dictionary<string, object> section = ParseMenuSection(element);
+        if (section.Count == 0)
+        {
+            throw new InvalidOperationException($"Section '{sectionName}' must contain at least one option.");
+        }
+
+        return section;
     }
 
     private static Dictionary<string, object> ParseMenuSection(JsonElement element)
@@ -72,6 +81,11 @@ public class MenuConfig
             else if (property.Value.ValueKind == JsonValueKind.String)
             {
                 result[property.Name] = property.Value.GetString() ?? "";
+            }
+            else
+            {
+                throw new InvalidOperationException(
+                    $"Menu option '{property.Name}' must be a number or a string.");
             }
         }
         
@@ -111,51 +125,4 @@ public class MenuConfig
         }
     }
 
-    private static MenuConfig CreateDefaultConfig()
-    {
-        return new MenuConfig
-        {
-            Rounds = new Dictionary<string, object>
-            {
-                {"3 rondas - Juego rápido", 3},
-                {"5 rondas - Juego estándar", 5},
-                {"7 rondas - Juego largo", 7},
-                {"10 rondas - Aventura épica", 10},
-                {"✏️ Otro - Personalizar", "custom"}
-            },
-            Choices = new Dictionary<string, object>
-            {
-                {"2 opciones - Fácil", 2},
-                {"3 opciones - Normal", 3},
-                {"4 opciones - Difícil", 4},
-                {"5 opciones - Experto", 5},
-                {"✏️ Otro - Personalizar", "custom"}
-            },
-            Hints = new Dictionary<string, object>
-            {
-                {"Sin pistas - Modo hardcore", 0},
-                {"1 pista - Mínima ayuda", 1},
-                {"2 pistas - Ayuda moderada", 2},
-                {"3 pistas - Ayuda completa", 3},
-                {"✏️ Otro - Personalizar", "custom"}
-            },
-            Difficulty = new Dictionary<string, object>
-            {
-                {"Fácil - Opciones obvias", "easy"},
-                {"Normal - Balance perfecto", "medium"},
-                {"Difícil - Desafío real", "hard"},
-                {"Extremo - Solo para expertos", "extreme"},
-                {"✏️ Otro - Personalizar", "custom"}
-            },
-            Graphics = new Dictionary<string, object>
-            {
-                {"🎨 Ilustración - Estilo artístico", "illustration"},
-                {"📷 Realista - Fotografía", "realistic"},
-                {"🕹️ Retro - Pixel Art 8-bit", "8 bit pixel art"},
-                {"🖼️ Anime - Estilo japonés", "anime style"},
-                {"🌟 Fantasy - Arte fantástico", "fantasy art"},
-                {"✏️ Otro - Personalizar", "custom"}
-            }
-        };
-    }
 }

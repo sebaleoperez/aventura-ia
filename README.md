@@ -13,7 +13,7 @@ Principalmente porque es un proyecto de prueba y porque es más sencillo de impl
 Dicho esto, mi objetivo es expandir el multiverso de la "Aventura IA" a otros tipos de aplicaciones, como aplicaciones web, aplicaciones móviles, etc. Todo por supuesto desarrollado en .NET.
 
 # Requerimientos
-- .NET 9.0 instalado
+- .NET 10.0 instalado
 - Una suscripción a Azure con acceso a Azure Open AI (ver debajo)
 - Deployments en esta suscripcion de un modelo generativo de texto como GPT y un modelo generativo de imagen como DALL-E
 - **NUEVO**: Opcionalmente, acceso a Sora para generación de videos (ver configuración)
@@ -25,7 +25,7 @@ Dicho esto, mi objetivo es expandir el multiverso de la "Aventura IA" a otros ti
 # Configuración de los recursos
 
 ## Configuración
-El proyecto carga configuración en este orden: `appsettings.json` opcional, `appsettings.{DOTNET_ENVIRONMENT}.json` opcional, user-secrets y variables de entorno. Las variables de entorno pisan los valores anteriores.
+El proyecto carga configuración en este orden: `appsettings.json` opcional, `appsettings.{DOTNET_ENVIRONMENT}.json` opcional, user-secrets y variables de entorno. Las variables de entorno pisan los valores anteriores. Los archivos JSON se resuelven junto al ejecutable y los archivos del proyecto se copian allí durante la compilación, por lo que la aplicación no depende del directorio de trabajo.
 
 Para desarrollo local puedes crear `aventura-ia/appsettings.json` usando `appsettings.example.json` como plantilla:
 
@@ -53,13 +53,12 @@ Para desarrollo local puedes crear `aventura-ia/appsettings.json` usando `appset
 Para guardar secretos fuera del archivo local:
 
 ```bash
-cd aventura-ia
-dotnet user-secrets set "Settings:AzureOpenAiEndpoint" "https://tu-recurso.openai.azure.com/"
-dotnet user-secrets set "Settings:AzureOpenAiApiKey" "tu-clave-de-api"
-dotnet user-secrets set "Settings:AzureOpenAiDeploymentId" "tu-deployment-gpt"
-dotnet user-secrets set "Settings:DalleEndpoint" "https://tu-recurso-dalle.openai.azure.com/"
-dotnet user-secrets set "Settings:DalleApiKey" "tu-clave-dalle"
-dotnet user-secrets set "Settings:DalleDeploymentId" "tu-deployment-dalle"
+dotnet user-secrets --project aventura-ia set "Settings:AzureOpenAiEndpoint" "https://tu-recurso.openai.azure.com/"
+dotnet user-secrets --project aventura-ia set "Settings:AzureOpenAiApiKey" "tu-clave-de-api"
+dotnet user-secrets --project aventura-ia set "Settings:AzureOpenAiDeploymentId" "tu-deployment-gpt"
+dotnet user-secrets --project aventura-ia set "Settings:DalleEndpoint" "https://tu-recurso-dalle.openai.azure.com/"
+dotnet user-secrets --project aventura-ia set "Settings:DalleApiKey" "tu-clave-dalle"
+dotnet user-secrets --project aventura-ia set "Settings:DalleDeploymentId" "tu-deployment-dalle"
 ```
 
 La configuración de DALL-E solo es requerida si generas imágenes. Sora solo es requerido si ejecutas con `--video`. También puedes usar variables de entorno con doble guion bajo, por ejemplo `Settings__AzureOpenAiApiKey`, `Settings__DalleApiKey` o `Settings__SoraApiKey`.
@@ -70,16 +69,16 @@ Ahora puedes generar videos cinematográficos del escenario inicial usando Sora:
 
 ```bash
 # Ejecutar con generación de video
-dotnet run spanish --video
+dotnet run --project aventura-ia -- spanish --video
 
 # Solo texto e imágenes (modo tradicional)
-dotnet run spanish
+dotnet run --project aventura-ia -- spanish
 
 # Solo texto, sin imágenes ni video
-dotnet run spanish --text-only
+dotnet run --project aventura-ia -- spanish --text-only
 
 # Texto sin imágenes, pero permitiendo video si agregas --video
-dotnet run spanish --no-images
+dotnet run --project aventura-ia -- spanish --no-images
 ```
 
 ### Configuración de Sora
@@ -110,7 +109,7 @@ Cada menú incluye una opción **"✏️ Otro - Personalizar"** que permite:
 
 ## 🔧 Configuración de Menús
 
-Las opciones de los menús se pueden personalizar editando `aventura-ia/config/menu-options.json`:
+Las opciones de los menús se pueden personalizar editando `aventura-ia/config/menu-options.json`. Este archivo es necesario, debe ser JSON válido y se copia al directorio de salida y de publicación:
 
 ```json
 {
@@ -172,26 +171,22 @@ Bienvenido a la Aventura IA
 
 ## Modo básico (texto + imágenes)
 ```bash
-cd aventura-ia
-dotnet run spanish
+dotnet run --project aventura-ia -- spanish
 ```
 
 ## Modo con videos cinematográficos 🎬
 ```bash
-cd aventura-ia
-dotnet run spanish --video
+dotnet run --project aventura-ia -- spanish --video
 ```
 
 ## Modo solo texto
 ```bash
-cd aventura-ia
-dotnet run spanish --text-only
+dotnet run --project aventura-ia -- spanish --text-only
 ```
 
 ## Modo sin imágenes
 ```bash
-cd aventura-ia
-dotnet run spanish --no-images
+dotnet run --project aventura-ia -- spanish --no-images
 ```
 
 ## Idiomas soportados
@@ -242,7 +237,7 @@ That being said, my goal is to expand the "Adventure AI" multiverse to other typ
 # Resource configuration
 
 ## Configuration
-The project loads configuration in this order: optional `appsettings.json`, optional `appsettings.{DOTNET_ENVIRONMENT}.json`, user-secrets, and environment variables. Environment variables override previous values.
+The project loads configuration in this order: optional `appsettings.json`, optional `appsettings.{DOTNET_ENVIRONMENT}.json`, user-secrets, and environment variables. Environment variables override previous values. JSON files are resolved next to the application executable, with project files copied there during the build, so startup does not depend on the process working directory.
 
 For local development, you can create `aventura-ia/appsettings.json` using `appsettings.example.json` as a template:
 
@@ -270,13 +265,12 @@ For local development, you can create `aventura-ia/appsettings.json` using `apps
 To keep secrets outside the local file:
 
 ```bash
-cd aventura-ia
-dotnet user-secrets set "Settings:AzureOpenAiEndpoint" "https://your-resource.openai.azure.com/"
-dotnet user-secrets set "Settings:AzureOpenAiApiKey" "your-api-key"
-dotnet user-secrets set "Settings:AzureOpenAiDeploymentId" "your-gpt-deployment"
-dotnet user-secrets set "Settings:DalleEndpoint" "https://your-dalle-resource.openai.azure.com/"
-dotnet user-secrets set "Settings:DalleApiKey" "your-dalle-key"
-dotnet user-secrets set "Settings:DalleDeploymentId" "your-dalle-deployment"
+dotnet user-secrets --project aventura-ia set "Settings:AzureOpenAiEndpoint" "https://your-resource.openai.azure.com/"
+dotnet user-secrets --project aventura-ia set "Settings:AzureOpenAiApiKey" "your-api-key"
+dotnet user-secrets --project aventura-ia set "Settings:AzureOpenAiDeploymentId" "your-gpt-deployment"
+dotnet user-secrets --project aventura-ia set "Settings:DalleEndpoint" "https://your-dalle-resource.openai.azure.com/"
+dotnet user-secrets --project aventura-ia set "Settings:DalleApiKey" "your-dalle-key"
+dotnet user-secrets --project aventura-ia set "Settings:DalleDeploymentId" "your-dalle-deployment"
 ```
 
 DALL-E configuration is required only when generating images. Sora is required only when running with `--video`. You can also use environment variables with double underscores, for example `Settings__AzureOpenAiApiKey`, `Settings__DalleApiKey`, or `Settings__SoraApiKey`.
@@ -287,10 +281,10 @@ You can now generate cinematic videos of the initial scenario using Sora:
 
 ```bash
 # Run with video generation
-dotnet run english --video
+dotnet run --project aventura-ia -- english --video
 
 # Text and images only (traditional mode)
-dotnet run english
+dotnet run --project aventura-ia -- english
 ```
 
 ### Sora Configuration
@@ -321,7 +315,7 @@ Each menu includes an **"✏️ Other - Customize"** option that allows:
 
 ## 🔧 Menu Configuration
 
-Menu options can be customized by editing `aventura-ia/config/menu-options.json`:
+Menu options can be customized by editing `aventura-ia/config/menu-options.json`. This required file must contain valid JSON and is copied to the build and publish output:
 
 ```json
 {
@@ -369,26 +363,22 @@ Menu options can be customized by editing `aventura-ia/config/menu-options.json`
 
 ## Basic mode (text + images)
 ```bash
-cd aventura-ia
-dotnet run english
+dotnet run --project aventura-ia -- english
 ```
 
 ## Cinematic video mode 🎬
 ```bash
-cd aventura-ia
-dotnet run english --video
+dotnet run --project aventura-ia -- english --video
 ```
 
 ## Text-only mode
 ```bash
-cd aventura-ia
-dotnet run english --text-only
+dotnet run --project aventura-ia -- english --text-only
 ```
 
 ## No-image mode
 ```bash
-cd aventura-ia
-dotnet run english --no-images
+dotnet run --project aventura-ia -- english --no-images
 ```
 
 ## Supported Languages

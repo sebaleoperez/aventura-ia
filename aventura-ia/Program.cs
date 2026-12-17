@@ -1,10 +1,25 @@
 using Microsoft.Extensions.DependencyInjection;
 
-MenuConfig menuConfig = MenuConfig.LoadFromFile("config/menu-options.json");
-CommandLineOptions options = CommandLineOptions.Parse(args);
+Settings settings;
+MenuConfig menuConfig;
+CommandLineOptions options;
+
+try
+{
+    settings = ConfigurationHelper.LoadSettings();
+    menuConfig = MenuConfig.LoadFromFile(
+        Path.Combine(AppContext.BaseDirectory, "config", "menu-options.json"));
+    options = CommandLineOptions.Parse(args);
+}
+catch (InvalidOperationException ex)
+{
+    Console.Error.WriteLine($"Startup failed: {ex.Message}");
+    Environment.ExitCode = 1;
+    return;
+}
 
 var serviceProvider = new ServiceCollection()
-    .AddSingleton(ConfigurationHelper.LoadSettings())
+    .AddSingleton(settings)
     .AddSingleton<HttpClient>()
     .AddSingleton<IAiAdventureService, OpenAIService>()
     .BuildServiceProvider();
